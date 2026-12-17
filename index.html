@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>M3U Player</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+    body { background: #111; color: #fff; display: flex; height: 100vh; }
+    .sidebar { width: 300px; background: #1c1c1c; border-right: 1px solid #333; display: flex; flex-direction: column; }
+    .controls { padding: 12px; border-bottom: 1px solid #333; display: flex; flex-direction: column; gap: 8px; }
+    .btn { background: #2563eb; color: #fff; padding: 10px; border-radius: 5px; text-align: center; cursor: pointer; font-size: 14px; }
+    input[type="file"] { display: none; }
+    .search { background: #2a2a2a; border: 1px solid #444; color: #fff; padding: 8px; border-radius: 5px; }
+    .list { flex: 1; overflow-y: auto; list-style: none; }
+    .item { padding: 10px 12px; border-bottom: 1px solid #282828; cursor: pointer; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .item:hover { background: #2a2a2a; }
+    .item.active { background: #2563eb; }
+    .main { flex: 1; display: flex; flex-direction: column; background: #000; }
+    .top { padding: 12px 16px; background: #181818; border-bottom: 1px solid #333; display: flex; justify-content: space-between; font-size: 14px; }
+    video { width: 100%; height: calc(100vh - 45px); background: #000; }
+  </style>
+</head>
+<body>
+  <div class="sidebar">
+    <div class="controls">
+      <label class="btn">Загрузить .m3u<input type="file" id="file" accept=".m3u,.m3u8"></label>
+      <input type="text" id="search" class="search" placeholder="Поиск...">
+    </div>
+    <ul class="list" id="list"></ul>
+  </div>
+  <div class="main">
+    <div class="top">
+      <span id="title">Выберите файл плейлиста</span>
+      <span id="status">Загрузка движка...</span>
+    </div>
+    <video id="video" controls autoplay></video>
+  </div>
+
+  <script>
+    const fileInput = document.getElementById('file');
+    const searchInput = document.getElementById('search');
+    const listEl = document.getElementById('list');
+    const video = document.getElementById('video');
+    const titleEl = document.getElementById('title');
+    const statusEl = document.getElementById('status');
+    let channels = [], hls = null;
+
+    // Подгружаем hls.min.js по частям, чтобы ссылка не обрезалась
+    const s = document.createElement('script');
+    s.src = 'https:' + '//cdn.' + 'jsdelivr.net' + '/npm/hls.js@1.5.15/dist/hls.min.js';
+    s.onload = () => statusEl.textContent = 'Готов';
+    s.onerror = () => statusEl.textContent = 'Нет доступа к CDN';
+    document.head.appendChild(s);
+
+    fileInput.onchange = (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => {
+        const lines = ev.target.result.split(/\r?\n/);
+        channels = [];
+        let name = '';
+        for (let line of lines) {
+          line = line.trim();
+          if (line.startsWith('#EXTINF:')) {
+            name = line.includes(',') ? line.split(',').slice(1).join(',').trim() : 'Канал';
+          } else if (line && !line.startsWith('#')) {
+            channels.push({ name: name || 'Канал', url: line });
+            name = '';
+          }
+        }
+        statusEl.textContent = `Каналов: ${channels.length}`;
+        render(channels);
+      };
+      r.readAsText(f);
+    };
+
+    function render(arr) {
+      listEl.innerHTML = '';
+      arr.forEach(ch => {
+        const li = document.createElement('li');
+        li.className = 'item';
+        li.textContent = ch.name;
+        li.onclick = () => play(ch, li);
+        listEl.appendChild(li);
+      });
+    }
+
+    searchInput.oninput = (e) => {
+      const q = e.target.value.toLowerCase();
+      render(channels.filter(c => c.name.toLowerCase().includes(q)));
+    };
+
+    function play(ch, el) {
+      document.querySelectorAll('.item').forEach(i => i.classList.remove('active'));
+      el.classList.add('active');
+      titleEl.textContent = ch.name;
+      statusEl.textContent = 'Загрузка...';
+      if (hls) hls.destroy();
+
+      if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+        hls = new Hls();
+        hls.loadSource(ch.url);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          statusEl.textContent = 'Эфир';
+          video.play().catch(() => {});
+        });
+        hls.on(Hls.Events.ERROR, (e, data) => {
+          if (data.fatal) statusEl.textContent = 'Ошибка: ' + data.details;
+        });
+      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        video.src = ch.url;
+        video.play();
+      } else {
+        statusEl.textContent = 'Движок HLS не загружен';
+      }
+    }
+  </script>
+</body>
+</html>
